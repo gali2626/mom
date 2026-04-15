@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sinai Mountain — הר סיני</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@400;700;900&family=Heebo:wght@400;700&display=swap');
+:root { --gold: #f0c040; --deep: #09040f; }
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+body { width: 100%; height: 100%; overflow: hidden; background: var(--deep); font-family: 'Heebo', sans-serif; }
+#game-canvas { position: fixed; top: 0; left: 0; z-index: 1; display: block; }
+
+/* מסכי ממשק */
+.screen { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(9, 4, 15, 0.9); text-align: center; transition: opacity 0.5s; }
+.screen.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+
+/* בחירת דמויות */
+.char-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; max-width: 900px; width: 95%; margin: 25px 0; }
+.char-card { border: 2px solid rgba(240, 192, 64, 0.2); border-radius: 20px; padding: 15px; cursor: pointer; background: rgba(255, 255, 255, 0.05); transition: 0.3s; }
+.char-card.sel { border-color: var(--gold); background: rgba(240, 192, 64, 0.25); box-shadow: 0 0 20px var(--gold); }
+.char-avatar { width: 120px; height: 120px; border-radius: 50%; margin: 0 auto 10px; overflow: hidden; border: 3px solid var(--gold); background: #000; }
+.char-avatar img { width: 100%; height: 100%; object-fit: cover; }
+
+/* הגיבור בזמן ריצה */
+#game-hero-container {
+    position: fixed; bottom: 10vh; left: 50%; transform: translateX(-50%);
+    width: 220px; height: 220px; z-index: 10; pointer-events: none;
+    border-radius: 50%; border: 4px solid var(--gold); overflow: hidden;
+    box-shadow: 0 0 30px rgba(240, 192, 64, 0.5); display: none;
+}
+#game-hero-container img { width: 100%; height: 100%; object-fit: cover; }
+
+#hud { position: fixed; top: 0; left: 0; right: 0; z-index: 50; padding: 25px; display: flex; justify-content: space-between; pointer-events: none; color: white; text-shadow: 2px 2px 4px black; }
+.btn { padding: 18px 50px; background: linear-gradient(135deg, #f0c040, #b8860b); color: black; border: none; cursor: pointer; font-weight: 900; font-size: 1.3rem; border-radius: 8px; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+
+<div class="screen" id="scr-title">
+    <h1 style="font-family:'Cinzel Decorative'; color:var(--gold); font-size:4.5rem;">SINAI MOUNTAIN</h1>
+    <h2 style="color:white; margin-bottom:20px; font-size:2rem;">הר סיני</h2>
+    <button class="btn" onclick="UI.showCharSelect()">התחל הרפתקה</button>
+</div>
+
+<div class="screen hidden" id="scr-char">
+    <h2 style="color:var(--gold); margin-bottom:20px; font-size:2.2rem;">בחר את הגיבור שלך</h2>
+    <div class="char-grid" id="char-grid"></div>
+    <button class="btn" onclick="Game.start()">צא לדרך!</button>
+</div>
+
+<div id="game-hero-container">
+    <img id="current-hero-img" src="" alt="Hero">
+</div>
+
+<div id="hud" class="hidden">
+    <div style="text-align:right;">
+        <div id="hud-hearts" style="font-size:2.5rem;">❤️❤️❤️</div>
+        <div style="font-size:1.5rem; margin-top:10px;">💰 <span id="hud-gc">0</span></div>
+    </div>
+    <div style="text-align:left;">
+        <div id="hud-score" style="font-size:2rem; font-family:'Cinzel Decorative';">0 m</div>
+    </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+'use strict';
+
+const A = {
+    SKY: 'assets/sky_sinai.jpg',
+    ROAD: 'assets/road_black_gold.jpg',
+    HERO_ABRAHAM: 'assets/hero_abraham.png',
+    HERO_ISAAC: 'assets/hero_isaac.png',
+    HERO_JACOB: 'assets/hero_jacob.png',
+    HERO_JOSEPH: 'assets/hero_joseph.png',
+    HERO_MOSHE: 'assets/hero_moshe.png',
+    HERO_DAVID: 'assets/hero_david.png',
+    HERO_SOLOMON: 'assets/hero_solomon.png'
+};
+
+const HEROES = [
+    {id:'abraham', name:'אברהם אבינו', asset:A.HERO_ABRAHAM},
+    {id:'isaac', name:'יצחק אבינו', asset:A.HERO_ISAAC},
+    {id:'jacob', name:'יעקב אבינו', asset:A.HERO_JACOB},
+    {id:'joseph', name:'יוסף הצדיק', asset:A.HERO_JOSEPH},
+    {id:'moshe', name:'משה רבנו', asset:A.HERO_MOSHE},
+    {id:'david', name:'דוד המלך', asset:A.HERO_DAVID},
+    {id:'solomon', name:'שלמה המלך', asset:A.HERO_SOLOMON}
+];
+
+const Game = {
+    active: false,
+    score: 0,
+    hero: HEROES[0],
+    
+    start: function() {
+        UI.show('hud');
+        document.getElementById('game-hero-container').style.display = 'block';
+        document.getElementById('current-hero-img').src = this.hero.asset;
+        this.active = true;
+        Engine.init();
+        this._loop();
+    },
+    
+    _loop: function() {
+        if(!Game.active) return;
+        requestAnimationFrame(() => Game._loop());
+        Game.score += 0.3;
+        document.getElementById('hud-score').textContent = Math.floor(Game.score) + " m";
+        Engine.update();
+        Engine.render();
+    }
+};
+
+const Engine = {
+    init: function() {
+        this.R = new THREE.WebGLRenderer({ canvas: document.getElementById('game-canvas'), antialias: true });
+        this.R.setSize(window.innerWidth, window.innerHeight);
+        this.S = new THREE.Scene();
+        this.C = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 1000);
+        this.C.position.set(0, 6, 22);
+        this.C.lookAt(0, 2, 0);
+
+        const loader = new THREE.TextureLoader();
+        
+        // טעינת שמיים בצורה נכונה
+        loader.load(A.SKY, (t) => { this.S.background = t; });
+
+        this.S.add(new THREE.AmbientLight(0xffffff, 1.2));
+
+        // בניית הכביש עם תיקון עיוות (Tiling)
+        const roadGeo = new THREE.PlaneGeometry(15, 1000);
+        const roadMat = new THREE.MeshPhongMaterial({ color: 0xffffff });
+        
+        loader.load(A.ROAD, (t) => { 
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.repeat.set(1, 60); // גורם לתמונה לחזור על עצמה במקום להימתח
+            roadMat.map = t; 
+            roadMat.needsUpdate = true;
+            this.roadTex = t;
+        });
+
+        this.roadMesh = new THREE.Mesh(roadGeo, roadMat);
+        this.roadMesh.rotation.x = -Math.PI / 2;
+        this.S.add(this.roadMesh);
+    },
+    update: function() {
+        if (this.roadTex) {
+            this.roadTex.offset.y -= 0.06; // מהירות התנועה
+        }
+    },
+    render: function() { 
+        if(this.R) this.R.render(this.S, this.C); 
+    }
+};
+
+const UI = {
+    show: function(id) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
+        const target = document.getElementById(id);
+        if(target) target.classList.remove('hidden');
+    },
+    showCharSelect: function() {
+        this.show('scr-char');
+        const grid = document.getElementById('char-grid');
+        grid.innerHTML = '';
+        HEROES.forEach(h => {
+            const card = document.createElement('div');
+            card.className = 'char-card' + (Game.hero.id === h.id ? ' sel' : '');
+            card.innerHTML = `
+                <div class="char-avatar"><img src="${h.asset}"></div>
+                <div style="color:white; font-weight:bold; font-size:1.2rem;">${h.name}</div>
+            `;
+            card.onclick = () => {
+                Game.hero = h;
+                document.querySelectorAll('.char-card').forEach(c => c.classList.remove('sel'));
+                card.classList.add('sel');
+            };
+            grid.appendChild(card);
+        });
+    }
+};
+
+UI.show('scr-title');
+</script>
+</body>
+</html>
